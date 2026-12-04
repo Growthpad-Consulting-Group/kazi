@@ -138,7 +138,7 @@ function ConsentFrame({ children }: { children: React.ReactNode }) {
             width={460}
             height={68}
             priority
-            className="h-auto w-full max-w-[340px]"
+            className="h-auto w-full max-w-[400px]"
           />
         </div>
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl shadow-slate-200/50">
