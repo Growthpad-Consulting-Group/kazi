@@ -3,7 +3,22 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase", () => ({ supabaseAdmin: {} }));
 vi.mock("@/lib/user-permissions", () => ({ getExtraPermissions: async () => [] }));
 
-import { isAllowedRedirectUri, verifyPkce } from "./oauth";
+import { isAllowedRedirectUri, redirectUriMatches, verifyPkce } from "./oauth";
+
+describe("redirectUriMatches", () => {
+  it("matches loopback callbacks on any port", () => {
+    expect(redirectUriMatches("http://127.0.0.1:1455/callback", "http://127.0.0.1:53211/callback")).toBe(true);
+    expect(redirectUriMatches("http://localhost/cb", "http://localhost:8080/cb")).toBe(true);
+  });
+
+  it("requires exact matches for everything else", () => {
+    expect(redirectUriMatches("https://a.test/cb", "https://a.test/cb")).toBe(true);
+    expect(redirectUriMatches("https://a.test/cb", "https://a.test/other")).toBe(false);
+    expect(redirectUriMatches("https://a.test/cb", "https://a.test:444/cb")).toBe(false);
+    expect(redirectUriMatches("http://localhost/cb", "http://localhost/cb?x=1")).toBe(false);
+    expect(redirectUriMatches("http://localhost/cb", "http://evil.test/cb")).toBe(false);
+  });
+});
 
 describe("verifyPkce", () => {
   // Worked example from RFC 7636, appendix B.

@@ -57,6 +57,33 @@ export function isAllowedRedirectUri(value: string): boolean {
   }
 }
 
+/**
+ * Whether a requested redirect URI matches a registered one. Loopback addresses
+ * (localhost or 127.0.0.1) match on everything except the port, because desktop
+ * clients such as Codex pick a free port each time they sign in (RFC 8252 §7.3).
+ * All other URIs must match exactly.
+ */
+export function redirectUriMatches(registered: string, requested: string): boolean {
+  if (registered === requested) return true;
+  try {
+    const a = new URL(registered);
+    const b = new URL(requested);
+    const isLoopback = (url: URL) =>
+      url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+    return (
+      isLoopback(a) &&
+      isLoopback(b) &&
+      a.hostname === b.hostname &&
+      a.pathname === b.pathname &&
+      a.search === "" &&
+      b.search === "" &&
+      b.hash === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** PKCE S256: the challenge must equal the base64url SHA-256 of the verifier. */
 export function verifyPkce(codeVerifier: string, codeChallenge: string) {
   if (!PKCE_VERIFIER.test(codeVerifier)) return false;
@@ -118,7 +145,7 @@ export async function checkAuthorizeRequest(
     return { ok: false, message: "This app is not registered with Kazi." };
 
   const redirectUri = params.get("redirect_uri") ?? "";
-  if (!client.redirect_uris.includes(redirectUri))
+  if (!client.redirect_uris.some((registered) => redirectUriMatches(registered, redirectUri)))
     return {
       ok: false,
       message: "The return address does not match the app's registration.",
