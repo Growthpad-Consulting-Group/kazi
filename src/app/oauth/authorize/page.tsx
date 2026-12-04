@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
@@ -5,6 +6,7 @@ import {
   checkAuthorizeRequest,
   redirectUrlWith,
 } from "@/lib/ai-connectors/oauth";
+import { classifyRedirect } from "@/lib/ai-connectors/trusted-apps";
 import { toolTitles } from "@/lib/ai-connectors/tools";
 import { getExtraPermissions } from "@/lib/user-permissions";
 import { approveConnectorAuthorization } from "@/features/ai-connectors/actions";
@@ -34,7 +36,12 @@ export default async function AuthorizePage({
           state: check.redirectError.state,
         }),
       );
-    return <ConsentFrame title="Can't connect this app">{check.message}</ConsentFrame>;
+    return (
+      <ConsentFrame>
+        <h1 className="text-lg font-semibold text-[var(--text-hi)]">Can&apos;t connect this app</h1>
+        <p className="mt-2 text-sm text-[var(--text-lo)]">{check.message}</p>
+      </ConsentFrame>
+    );
   }
 
   const user = {
@@ -45,28 +52,51 @@ export default async function AuthorizePage({
   };
   const titles = toolTitles(user);
   const { request } = check;
+  const trust = classifyRedirect(request.redirectUri);
 
   return (
-    <ConsentFrame title={`Connect ${request.clientName} to Kazi?`}>
-      <p className="text-sm text-[var(--text-lo)]">
+    <ConsentFrame>
+      <h1 className="text-lg font-semibold text-[var(--text-hi)]">
+        Connect {request.clientName} to Kazi?
+      </h1>
+
+      {trust.kind === "verified" ? (
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          Verified: {trust.appName}
+        </p>
+      ) : trust.kind === "local" ? (
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-slate-500/10 px-2.5 py-1 text-xs font-medium text-[var(--text-lo)]">
+          Runs on this computer
+        </p>
+      ) : (
+        <div className="mt-3 rounded-xl border border-amber-400/60 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+          <p className="font-medium">This app isn&apos;t recognised by Kazi.</p>
+          <p className="mt-1 text-xs">
+            Only connect apps you trust. Anyone can give an app any name.
+          </p>
+        </div>
+      )}
+
+      <p className="mt-4 text-sm text-[var(--text-lo)]">
         {request.clientName} will be able to read the data below, limited to what
         your Kazi account can already see. It cannot change anything.
       </p>
       {titles.length > 0 ? (
-        <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-[var(--text-hi)]">
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[var(--text-hi)]">
           {titles.map((title) => (
             <li key={title}>{title}</li>
           ))}
         </ul>
       ) : (
-        <p className="mt-4 text-sm text-[var(--text-hi)]">
+        <p className="mt-3 text-sm text-[var(--text-hi)]">
           Your account has no data this connection can read.
         </p>
       )}
       <p className="mt-4 text-xs text-[var(--text-lo)]">
-        Requests are logged. You can disconnect at any time from your profile
-        settings.
+        After you allow, you&apos;ll be sent back to <span className="font-medium">{trust.host}</span>.
+        Requests are logged. You can disconnect at any time in Integrations.
       </p>
+
       <form action={approveConnectorAuthorization} className="mt-6 flex justify-end gap-3">
         <input type="hidden" name="client_id" value={request.clientId} />
         <input type="hidden" name="redirect_uri" value={request.redirectUri} />
@@ -97,19 +127,17 @@ export default async function AuthorizePage({
   );
 }
 
-function ConsentFrame({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
+function ConsentFrame({ children }: { children: React.ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f8f6f2] p-4">
-      <section className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl shadow-slate-200/50">
-        <h1 className="text-lg font-semibold text-[var(--text-hi)]">{title}</h1>
-        <div className="mt-2">{children}</div>
-      </section>
+      <div className="w-full max-w-md">
+        <div className="mb-4 flex justify-center">
+          <Image src="/kazi-logo.svg" alt="Kazi" width={120} height={36} priority />
+        </div>
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl shadow-slate-200/50">
+          {children}
+        </section>
+      </div>
     </main>
   );
 }
