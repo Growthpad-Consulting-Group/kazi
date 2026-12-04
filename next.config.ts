@@ -22,6 +22,20 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async rewrites() {
+    // OAuth discovery documents live under /.well-known, which the MCP client
+    // requests from the site root. The handlers sit under /api with the rest.
+    return [
+      {
+        source: "/.well-known/oauth-protected-resource/:path*",
+        destination: "/api/oauth/protected-resource",
+      },
+      {
+        source: "/.well-known/oauth-authorization-server",
+        destination: "/api/oauth/authorization-server",
+      },
+    ];
+  },
   async headers() {
     const isProduction = process.env.NODE_ENV === "production";
     // React's development error overlays use eval to reconstruct stack traces.

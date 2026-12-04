@@ -15,8 +15,11 @@ const SUPPORT_EMAIL = "njue.duncan@growthpad.net";
 
 export default function LoginPage({
   googleWorkspaceLoginEnabled,
+  nextPath = null,
 }: {
   googleWorkspaceLoginEnabled: boolean;
+  /** Same-site path to return to after sign-in, such as a pending app authorization. */
+  nextPath?: string | null;
 }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -76,7 +79,8 @@ export default function LoginPage({
       );
       const role = session?.user?.role;
       router.push(
-        role && DASHBOARD_ROLES.includes(role) ? "/dashboard" : "/pulse",
+        nextPath ??
+          (role && DASHBOARD_ROLES.includes(role) ? "/dashboard" : "/pulse"),
       );
     } catch (err: unknown) {
       toast.error((err as Error).message, { id: loadingToast, icon: "❌" });
@@ -88,7 +92,7 @@ export default function LoginPage({
 
   async function handleGoogleSignIn() {
     setGoogleLoading(true);
-    await signIn("google", { callbackUrl: "/" });
+    await signIn("google", { callbackUrl: nextPath ?? "/" });
   }
 
   async function handlePasskeySignIn() {
@@ -114,7 +118,8 @@ export default function LoginPage({
       const session = await getSession();
       const role = session?.user?.role;
       router.push(
-        role && DASHBOARD_ROLES.includes(role) ? "/dashboard" : "/pulse",
+        nextPath ??
+          (role && DASHBOARD_ROLES.includes(role) ? "/dashboard" : "/pulse"),
       );
     } catch (error) {
       toast.error(

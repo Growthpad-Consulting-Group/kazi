@@ -11,6 +11,7 @@ import { updateProfile, changePassword } from "../actions";
 import SettingsSection from "./SettingsSection";
 import { Button } from "@/components/ui/Button";
 import AvatarUpload from "@/components/ui/AvatarUpload";
+import ConnectedAppsSection from "@/features/ai-connectors/components/ConnectedAppsSection";
 import { startRegistration } from "@simplewebauthn/browser";
 
 const inputCls =
@@ -516,6 +517,8 @@ export default function ProfileClient({
           </Button>
         </div>
       </SettingsSection>
+
+      <ConnectedAppsSection />
     </div>
   );
 }
