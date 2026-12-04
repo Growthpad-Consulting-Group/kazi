@@ -51,7 +51,12 @@ describe("handleMcpPayload", () => {
       result: { tools: { name: string }[] };
     };
     // Everyone can see the directory; reviews need manage_reviews.
-    expect(employeeTools.result.tools.map((tool) => tool.name)).toEqual(["list_staff", "list_checkins"]);
+    expect(employeeTools.result.tools.map((tool) => tool.name)).toEqual([
+      "list_staff",
+      "list_checkins",
+      "list_goals",
+      "list_one_on_ones",
+    ]);
 
     const hrTools = (await handleMcpPayload({ jsonrpc: "2.0", id: 2, method: "tools/list" }, hr)) as {
       result: { tools: { name: string }[] };
@@ -59,6 +64,8 @@ describe("handleMcpPayload", () => {
     expect(hrTools.result.tools.map((tool) => tool.name)).toEqual([
       "list_staff",
       "list_checkins",
+      "list_goals",
+      "list_one_on_ones",
       "list_reviews",
     ]);
   });
@@ -89,6 +96,21 @@ describe("checkinScope", () => {
     expect(checkinScope({ id: "e1", role: "employee", extraPermissions: [] }, ["r1"])).toEqual({
       organisationWide: false,
       userIds: ["e1"],
+    });
+  });
+});
+
+import { goalScope } from "./tools";
+
+describe("goalScope", () => {
+  it("shows HR everything", () => {
+    expect(goalScope({ id: "h1", role: "hr" }, [])).toEqual({ organisationWide: true });
+  });
+
+  it("shows company and team goals plus the person's own and their reports' individual goals", () => {
+    expect(goalScope({ id: "m1", role: "manager" }, ["r1"])).toEqual({
+      organisationWide: false,
+      filter: "level.in.(company,team),owner_id.in.(m1,r1)",
     });
   });
 });

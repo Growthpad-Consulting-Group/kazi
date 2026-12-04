@@ -78,8 +78,9 @@ export default async function AuthorizePage({
       )}
 
       <p className="mt-4 text-sm text-[var(--text-lo)]">
-        {request.clientName} will be able to read the data below, limited to what
-        your Kazi account can already see. It cannot change anything.
+        {request.clientName} will be able to read these kinds of Kazi information.
+        Within each one, it only sees the records your account can already see
+        in Kazi. It cannot change anything.
       </p>
       {titles.length > 0 ? (
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[var(--text-hi)]">

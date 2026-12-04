@@ -72,6 +72,19 @@ async function directReportIds(managerId: string): Promise<string[]> {
   return ((data ?? []) as { id: string }[]).map((row) => row.id);
 }
 
+/**
+ * Which goals a user may read. Company and team goals are visible to everyone;
+ * individual goals only to their owner, the owner's manager and HR.
+ */
+export function goalScope(
+  user: Pick<ConnectorUser, "id" | "role">,
+  directReportIds: string[],
+): { organisationWide: true } | { organisationWide: false; filter: string } {
+  if (hasRole(user.role, "hr")) return { organisationWide: true };
+  const people = [user.id, ...directReportIds].join(",");
+  return { organisationWide: false, filter: `level.in.(company,team),owner_id.in.(${people})` };
+}
+
 const TOOLS: ToolDefinition[] = [
   {
     name: "list_staff",
@@ -149,6 +162,80 @@ const TOOLS: ToolDefinition[] = [
         };
       });
       return { count: checkins.length, checkins };
+    },
+  },
+  {
+    name: "list_goals",
+    title: "Goals",
+    description:
+      "List goals with level, status, progress, target and due date. Company and team goals are shown to everyone; individual goals only to the owner, their manager and HR.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        level: { type: "string", description: "Only goals at this level: company, team or individual." },
+        limit: { type: "integer", description: "Maximum rows to return.", maximum: 200 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const level = args.level;
+      if (level !== undefined && !["company", "team", "individual"].includes(level as string))
+        throw new ConnectorToolError("level must be company, team or individual");
+      const limit = readLimit(args.limit, 50, 200);
+      const scope = goalScope(user, await directReportIds(user.id));
+
+      let query = db
+        .from("goals")
+        .select("id, title, level, status, progress, target_value, current_value, target_unit, due_date, owner_id")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (level) query = query.eq("level", level);
+      if (!scope.organisationWide) query = query.or(scope.filter);
+
+      const { data, error } = await query;
+      if (error) throw new ConnectorToolError("Could not load goals");
+      const rows = (data ?? []) as Record<string, unknown>[];
+      const ownerIds = [...new Set(rows.map((row) => row.owner_id).filter((id): id is string => typeof id === "string"))];
+      const { data: owners } = ownerIds.length
+        ? await db.from("users").select("id, name").in("id", ownerIds)
+        : { data: [] };
+      const names = new Map(((owners ?? []) as { id: string; name: string }[]).map((owner) => [owner.id, owner.name]));
+      const goals = rows.map(({ owner_id, ...goal }) => ({
+        ...goal,
+        owner: typeof owner_id === "string" ? names.get(owner_id) ?? null : null,
+      }));
+      return { count: goals.length, goals };
+    },
+  },
+  {
+    name: "list_one_on_ones",
+    title: "One-on-one meetings",
+    description:
+      "List one-on-one meetings with the date, agenda and open action items. Private meeting notes and AI talking points are never included. Only the two people in a meeting, and HR, can see it.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Maximum rows to return.", maximum: 100 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const limit = readLimit(args.limit, 25, 100);
+      const isHr = hasRole(user.role, "hr");
+      let query = db
+        .from("one_on_ones")
+        .select(
+          "scheduled_at, agenda, action_items, manager:users!one_on_ones_manager_id_fkey(name), report:users!one_on_ones_report_id_fkey(name)",
+        )
+        .order("scheduled_at", { ascending: false, nullsFirst: false })
+        .limit(limit);
+      if (!isHr) query = query.or(`manager_id.eq.${user.id},report_id.eq.${user.id}`);
+
+      const { data, error } = await query;
+      if (error) throw new ConnectorToolError("Could not load one-on-one meetings");
+      return { count: (data ?? []).length, meetings: data ?? [] };
     },
   },
   {
