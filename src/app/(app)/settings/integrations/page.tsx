@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import SetPageHeader from "@/components/ui/SetPageHeader";
 import IntegrationsClient from "@/features/settings/components/IntegrationsClient";
 import AISettingsClient from "@/features/settings/components/AISettingsClient";
+import ConnectedAppsSection from "@/features/ai-connectors/components/ConnectedAppsSection";
 import { getAISettings } from "@/features/settings/queries";
 
 export default async function IntegrationsPage() {
@@ -90,6 +91,9 @@ export default async function IntegrationsPage() {
           calendarName: gcalRow?.calendar_name ?? null,
         }}
       />
+      <div id="ai-assistants" className="scroll-mt-6">
+        <ConnectedAppsSection />
+      </div>
       {isAdmin && aiSettings && <AISettingsClient initial={aiSettings} />}
     </div>
   );

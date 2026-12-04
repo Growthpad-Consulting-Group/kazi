@@ -11,7 +11,7 @@ import { updateProfile, changePassword } from "../actions";
 import SettingsSection from "./SettingsSection";
 import { Button } from "@/components/ui/Button";
 import AvatarUpload from "@/components/ui/AvatarUpload";
-import ConnectedAppsSection from "@/features/ai-connectors/components/ConnectedAppsSection";
+import Link from "next/link";
 import { startRegistration } from "@simplewebauthn/browser";
 
 const inputCls =
@@ -518,7 +518,16 @@ export default function ProfileClient({
         </div>
       </SettingsSection>
 
-      <ConnectedAppsSection />
+      <p className="text-sm text-[var(--text-lo)]">
+        Want ChatGPT or Claude to answer questions from Kazi?{" "}
+        <Link
+          href="/settings/integrations#ai-assistants"
+          className="font-medium text-brand-600 hover:underline"
+        >
+          Set up AI assistants in Integrations
+        </Link>
+        .
+      </p>
     </div>
   );
 }
