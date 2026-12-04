@@ -57,7 +57,7 @@ export async function POST(req: Request) {
             elements: [
               {
                 type: "mrkdwn",
-                text: `<process.env.PRODUCTION_APP_URL ?? "http://localhost:3000"/pulse/rewards|Review reward requests>`,
+                text: `<${process.env.PRODUCTION_APP_URL ?? "http://localhost:3000"}/pulse/rewards|Review reward requests>`,
               },
             ],
           },

@@ -185,7 +185,7 @@ export async function POST(req: Request, context: RouteContext) {
               elements: [
                 {
                   type: "mrkdwn",
-                  text: `<process.env.PRODUCTION_APP_URL ?? "http://localhost:3000"/pulse/side-quests|Review Side Quest evidence>`,
+                  text: `<${process.env.PRODUCTION_APP_URL ?? "http://localhost:3000"}/pulse/side-quests|Review Side Quest evidence>`,
                 },
               ],
             },
