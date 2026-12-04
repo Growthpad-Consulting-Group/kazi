@@ -132,7 +132,14 @@ function ConsentFrame({ children }: { children: React.ReactNode }) {
     <main className="flex min-h-screen items-center justify-center bg-[#f8f6f2] p-4">
       <div className="w-full max-w-md">
         <div className="mb-4 flex justify-center">
-          <Image src="/kazi-logo.svg" alt="Kazi" width={120} height={36} priority />
+          <Image
+            src="/kazi-logo.svg"
+            alt="Kazi"
+            width={460}
+            height={68}
+            priority
+            className="h-auto w-full max-w-[280px]"
+          />
         </div>
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xl shadow-slate-200/50">
           {children}
