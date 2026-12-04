@@ -7,7 +7,7 @@ import SettingsSection from "@/features/settings/components/SettingsSection";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/shared/lib/cn";
 import { disconnectConnectedApp, getConnectedApps } from "../actions";
-import { ASSISTANT_GUIDES, TEST_PROMPT } from "../setup-guides";
+import { ASSISTANT_GUIDES, splitCode, stepText, TEST_PROMPT } from "../setup-guides";
 
 type ConnectedApp = {
   clientId: string;
@@ -89,7 +89,7 @@ export default function ConnectedAppsSection() {
 
           <div className="space-y-3">
             <p className="text-sm font-medium text-[var(--text-hi)]">2. Follow the steps for your assistant</p>
-            <div role="tablist" className="flex gap-2">
+            <div role="tablist" className="flex flex-wrap gap-2">
               {ASSISTANT_GUIDES.map((item) => (
                 <button
                   key={item.id}
@@ -110,7 +110,17 @@ export default function ConnectedAppsSection() {
             </div>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-[var(--text-hi)]">
               {guide.steps.map((step) => (
-                <li key={step}>{step}</li>
+                <li key={step}>
+                  {splitCode(stepText(step, loaded.mcpUrl)).map((part, index) =>
+                    part.code ? (
+                      <code key={index} className="break-all rounded bg-[var(--surface-2)] px-1 py-0.5 text-xs">
+                        {part.text}
+                      </code>
+                    ) : (
+                      <span key={index}>{part.text}</span>
+                    ),
+                  )}
+                </li>
               ))}
             </ol>
             <p className="text-xs text-[var(--text-lo)]">{guide.planNote}</p>
