@@ -391,10 +391,10 @@ const TOOLS: ToolDefinition[] = [
     },
   },
   {
-    name: "list_my_development_plans",
-    title: "Your development plans",
+    name: "list_development_plans",
+    title: "Development plans",
     description:
-      "List your development plans (IDPs): the plan title, goals, start and due dates, status, and its actions with their done state. Only your own plans are shown.",
+      "List development plans (IDPs): title, goals, start and due dates, status, and actions with their done state. Shows your own plans; managers also see their direct reports' plans, and HR sees everyone's.",
     permission: "view_own_pulse",
     inputSchema: {
       type: "object",
@@ -409,17 +409,46 @@ const TOOLS: ToolDefinition[] = [
       if (status !== undefined && !["active", "completed", "cancelled"].includes(status as string))
         throw new ConnectorToolError("status must be active, completed or cancelled");
       const limit = readLimit(args.limit, 20, 50);
+      // Same rule as the in-app plan page: the owner, the plan's manager, and HR.
       let query = db
         .from("idps")
-        .select("title, goals, status, start_date, due_date, actions")
-        .eq("user_id", user.id)
+        .select("title, goals, status, start_date, due_date, actions, owner:users!idps_user_id_fkey(name)")
         .order("created_at", { ascending: false })
         .limit(limit);
+      if (!hasRole(user.role, "hr")) query = query.or(`user_id.eq.${user.id},manager_id.eq.${user.id}`);
       if (status) query = query.eq("status", status);
 
       const { data, error } = await query;
       if (error) throw new ConnectorToolError("Could not load development plans");
       return { count: (data ?? []).length, plans: data ?? [] };
+    },
+  },
+  {
+    name: "list_my_review_results",
+    title: "Your review results",
+    description:
+      "List your own performance review results once HR has released them for the cycle: rating, strengths, development areas, and whether you acknowledged them. Reviewers' identities are not included.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Maximum rows to return.", maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const limit = readLimit(args.limit, 20, 50);
+      const { data, error } = await db
+        .from("performance_reviews")
+        .select(
+          "review_type, overall_rating, strengths, development_areas, submitted_at, employee_acknowledged_at, review_cycles!inner(title, cycle, results_released_at)",
+        )
+        .eq("reviewee_id", user.id)
+        .not("review_cycles.results_released_at", "is", null)
+        .order("submitted_at", { ascending: false, nullsFirst: false })
+        .limit(limit);
+      if (error) throw new ConnectorToolError("Could not load review results");
+      return { count: (data ?? []).length, reviews: data ?? [] };
     },
   },
   {
