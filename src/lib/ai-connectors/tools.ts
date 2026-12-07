@@ -30,6 +30,20 @@ export class ConnectorToolError extends Error {}
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /** Survey averages are withheld below this many responses, so no one can be picked out. */
 const SURVEY_MIN_RESPONSES = 5;
+/** Department totals are withheld for smaller groups, so a single person cannot be picked out. */
+const DEPARTMENT_MIN_STAFF = 5;
+
+function addDaysIso(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+/** The Monday of the week containing the date (weeks start on Monday, as in check-ins). */
+export function mondayOf(date: string) {
+  const day = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+  return addDaysIso(date, -((day + 6) % 7));
+}
 
 function readLimit(value: unknown, fallback: number, max: number) {
   if (value === undefined) return fallback;
@@ -656,6 +670,151 @@ const TOOLS: ToolDefinition[] = [
       const { data, error } = await query;
       if (error) throw new ConnectorToolError("Could not load job openings");
       return { count: (data ?? []).length, jobs: data ?? [] };
+    },
+  },
+  {
+    name: "list_team_summary",
+    title: "Team summary",
+    description:
+      "Weekly team summary. Managers get one row per direct report: check-in status, hours logged, open and overdue goals, last one-on-one, open action items, and overdue Asana tasks where the person shares them. HR gets totals by department, withheld for departments under 5 people. No notes or personal text are included.",
+    permission: "view_analytics",
+    inputSchema: {
+      type: "object",
+      properties: {
+        week_start: { type: "string", description: "Monday of the week to summarise (YYYY-MM-DD). Defaults to this week." },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const weekStart = readDate(args.week_start) ?? mondayOf(today);
+      const weekEnd = addDaysIso(weekStart, 6);
+      const isHr = hasRole(user.role, "hr");
+
+      let peopleQuery = db.from("users").select("id, name, department").eq("is_active", true);
+      if (!isHr) peopleQuery = peopleQuery.eq("manager_id", user.id);
+      const { data: peopleRows, error: peopleError } = await peopleQuery;
+      if (peopleError) throw new ConnectorToolError("Could not load your team");
+      const people = (peopleRows ?? []) as { id: string; name: string; department: string | null }[];
+      const ids = people.map((person) => person.id);
+      if (ids.length === 0) return { week_start: weekStart, week_end: weekEnd, people: [], departments: [] };
+
+      const [checkinRes, logRes, goalRes] = await Promise.all([
+        db.from("checkins").select("user_id, status").eq("week_start", weekStart).in("user_id", ids),
+        db.from("daily_activity_logs").select("user_id, entries").gte("log_date", weekStart).lte("log_date", weekEnd).in("user_id", ids),
+        db
+          .from("goals")
+          .select("owner_id, status, due_date")
+          .eq("level", "individual")
+          .in("owner_id", ids)
+          .not("status", "in", "(completed,cancelled)"),
+      ]);
+      if (checkinRes.error || logRes.error || goalRes.error)
+        throw new ConnectorToolError("Could not load the team summary");
+
+      const checkinBy = new Map<string, string>(
+        ((checkinRes.data ?? []) as { user_id: string; status: string }[]).map((row) => [row.user_id, row.status]),
+      );
+      const minutesBy = new Map<string, number>();
+      const daysBy = new Map<string, number>();
+      for (const row of (logRes.data ?? []) as { user_id: string; entries: { minutes?: unknown }[] }[]) {
+        const entries = Array.isArray(row.entries) ? row.entries : [];
+        const minutes = entries.reduce((sum, entry) => sum + (typeof entry.minutes === "number" ? entry.minutes : 0), 0);
+        if (minutes > 0) {
+          minutesBy.set(row.user_id, (minutesBy.get(row.user_id) ?? 0) + minutes);
+          daysBy.set(row.user_id, (daysBy.get(row.user_id) ?? 0) + 1);
+        }
+      }
+      const goalsBy = new Map<string, { open: number; atRisk: number; overdue: number }>();
+      for (const goal of (goalRes.data ?? []) as { owner_id: string; status: string; due_date: string | null }[]) {
+        const entry = goalsBy.get(goal.owner_id) ?? { open: 0, atRisk: 0, overdue: 0 };
+        entry.open += 1;
+        if (goal.status === "at_risk") entry.atRisk += 1;
+        if (goal.due_date && goal.due_date < today) entry.overdue += 1;
+        goalsBy.set(goal.owner_id, entry);
+      }
+
+      if (isHr) {
+        const byDepartment = new Map<string, typeof people>();
+        for (const person of people) {
+          const key = person.department ?? "No department";
+          byDepartment.set(key, [...(byDepartment.get(key) ?? []), person]);
+        }
+        const departments = [...byDepartment.entries()].map(([department, members]) => {
+          if (members.length < DEPARTMENT_MIN_STAFF)
+            return { department, staff: members.length, note: `Fewer than ${DEPARTMENT_MIN_STAFF} people, so totals are withheld.` };
+          const memberIds = members.map((member) => member.id);
+          const submitted = memberIds.filter((id) => checkinBy.get(id) && checkinBy.get(id) !== "draft").length;
+          const minutes = memberIds.reduce((sum, id) => sum + (minutesBy.get(id) ?? 0), 0);
+          const overdueGoals = memberIds.reduce((sum, id) => sum + (goalsBy.get(id)?.overdue ?? 0), 0);
+          return {
+            department,
+            staff: members.length,
+            checkins_submitted: submitted,
+            hours_logged: Math.round((minutes / 60) * 10) / 10,
+            average_hours_per_person: Math.round((minutes / 60 / members.length) * 10) / 10,
+            overdue_goals: overdueGoals,
+            note: null,
+          };
+        });
+        return { week_start: weekStart, week_end: weekEnd, departments };
+      }
+
+      // Manager view: one row per direct report, with one-on-one and Asana data added below.
+      const { data: meetings } = await db
+        .from("one_on_ones")
+        .select("report_id, scheduled_at, action_items")
+        .eq("manager_id", user.id)
+        .in("report_id", ids);
+      const meetingBy = new Map<string, { last: string | null; open: number }>();
+      for (const meeting of (meetings ?? []) as { report_id: string; scheduled_at: string | null; action_items: { done: boolean }[] }[]) {
+        const entry = meetingBy.get(meeting.report_id) ?? { last: null, open: 0 };
+        if (meeting.scheduled_at && meeting.scheduled_at <= new Date().toISOString() && (!entry.last || meeting.scheduled_at > entry.last))
+          entry.last = meeting.scheduled_at;
+        entry.open += (meeting.action_items ?? []).filter((item) => !item.done).length;
+        meetingBy.set(meeting.report_id, entry);
+      }
+
+      const { data: sharing } = await db
+        .from("asana_connections")
+        .select("user_id, share_task_health_with_manager")
+        .in("user_id", ids);
+      const sharedIds = new Set(
+        ((sharing ?? []) as { user_id: string; share_task_health_with_manager: boolean }[])
+          .filter((row) => row.share_task_health_with_manager)
+          .map((row) => row.user_id),
+      );
+
+      const rows = [];
+      for (const person of people) {
+        const status = checkinBy.get(person.id);
+        const meeting = meetingBy.get(person.id);
+        let overdueAsana: number | string = "not shared";
+        if (sharedIds.has(person.id)) {
+          try {
+            const health = await loadAsanaTaskHealth({ userId: person.id, today });
+            overdueAsana = health.connected ? health.health.overdue.length : "not connected";
+          } catch {
+            overdueAsana = "unavailable";
+          }
+        }
+        const minutes = minutesBy.get(person.id) ?? 0;
+        const goals = goalsBy.get(person.id);
+        rows.push({
+          name: person.name,
+          department: person.department,
+          checkin: status === undefined ? "missing" : status === "draft" ? "draft" : "submitted",
+          hours_logged: Math.round((minutes / 60) * 10) / 10,
+          days_logged: daysBy.get(person.id) ?? 0,
+          open_goals: goals?.open ?? 0,
+          at_risk_goals: goals?.atRisk ?? 0,
+          overdue_goals: goals?.overdue ?? 0,
+          last_one_on_one: meeting?.last ? meeting.last.slice(0, 10) : null,
+          open_action_items: meeting?.open ?? 0,
+          overdue_asana_tasks: overdueAsana,
+        });
+      }
+      return { week_start: weekStart, week_end: weekEnd, people: rows };
     },
   },
   {

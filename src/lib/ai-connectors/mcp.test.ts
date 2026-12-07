@@ -88,6 +88,7 @@ describe("handleMcpPayload", () => {
       "list_my_rewards",
       "list_survey_results",
       "list_job_openings",
+      "list_team_summary",
       "list_reviews",
     ]);
   });
@@ -156,5 +157,15 @@ describe("dailyLogScope", () => {
       organisationWide: false,
       userIds: ["e1"],
     });
+  });
+});
+
+import { mondayOf } from "./tools";
+
+describe("mondayOf", () => {
+  it("returns the Monday of the week containing the date", () => {
+    expect(mondayOf("2026-12-07")).toBe("2026-12-07"); // a Monday
+    expect(mondayOf("2026-12-06")).toBe("2026-11-30"); // a Sunday belongs to the week before
+    expect(mondayOf("2026-12-10")).toBe("2026-12-07");
   });
 });
