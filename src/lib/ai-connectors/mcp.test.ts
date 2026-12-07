@@ -58,6 +58,7 @@ describe("handleMcpPayload", () => {
       "list_one_on_ones",
       "list_daily_logs",
       "list_my_asana_tasks",
+      "list_my_open_asana_tasks",
     ]);
 
     const hrTools = (await handleMcpPayload({ jsonrpc: "2.0", id: 2, method: "tools/list" }, hr)) as {
@@ -70,6 +71,7 @@ describe("handleMcpPayload", () => {
       "list_one_on_ones",
       "list_daily_logs",
       "list_my_asana_tasks",
+      "list_my_open_asana_tasks",
       "list_reviews",
     ]);
   });

@@ -1,3 +1,4 @@
+import { loadAsanaTaskHealth } from "@/lib/asana-task-health";
 import { loadCompletedAsanaTasks } from "@/lib/asana-completed-tasks";
 import { hasRole, userCan, type Permission } from "@/lib/rbac";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -328,6 +329,37 @@ const TOOLS: ToolDefinition[] = [
       if (!result.connected)
         throw new ConnectorToolError("You have not connected Asana in Kazi yet.");
       return { from, days, count: result.tasks.length, tasks: result.tasks };
+    },
+  },
+  {
+    name: "list_my_open_asana_tasks",
+    title: "Your open Asana tasks",
+    description:
+      "List your open Asana tasks that are overdue or due today, plus open tasks that are blocked by other work. Future tasks are not included. Only your own tasks are shown, and only if you have connected Asana in Integrations.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    run: async (_args, user) => {
+      const today = new Date().toISOString().slice(0, 10);
+      let result;
+      try {
+        result = await loadAsanaTaskHealth({ userId: user.id, today });
+      } catch {
+        throw new ConnectorToolError("Asana could not be reached. Try again later.");
+      }
+      if (!result.connected)
+        throw new ConnectorToolError("You have not connected Asana in Kazi yet.");
+      const { dueToday, overdue, blocked } = result.health;
+      return {
+        today,
+        overdue,
+        due_today: dueToday,
+        blocked,
+        counts: { overdue: overdue.length, due_today: dueToday.length, blocked: blocked.length },
+      };
     },
   },
   {
