@@ -56,6 +56,8 @@ describe("handleMcpPayload", () => {
       "list_checkins",
       "list_goals",
       "list_one_on_ones",
+      "list_daily_logs",
+      "list_my_asana_tasks",
     ]);
 
     const hrTools = (await handleMcpPayload({ jsonrpc: "2.0", id: 2, method: "tools/list" }, hr)) as {
@@ -66,6 +68,8 @@ describe("handleMcpPayload", () => {
       "list_checkins",
       "list_goals",
       "list_one_on_ones",
+      "list_daily_logs",
+      "list_my_asana_tasks",
       "list_reviews",
     ]);
   });
@@ -111,6 +115,28 @@ describe("goalScope", () => {
     expect(goalScope({ id: "m1", role: "manager" }, ["r1"])).toEqual({
       organisationWide: false,
       filter: "level.in.(company,team),owner_id.in.(m1,r1)",
+    });
+  });
+});
+
+import { dailyLogScope } from "./tools";
+
+describe("dailyLogScope", () => {
+  it("shows HR everyone's logs", () => {
+    expect(dailyLogScope({ id: "h1", role: "hr" }, [])).toEqual({ organisationWide: true });
+  });
+
+  it("shows managers their own and their direct reports' logs", () => {
+    expect(dailyLogScope({ id: "m1", role: "manager" }, ["r1"])).toEqual({
+      organisationWide: false,
+      userIds: ["m1", "r1"],
+    });
+  });
+
+  it("limits everyone else to their own logs", () => {
+    expect(dailyLogScope({ id: "e1", role: "employee" }, ["r1"])).toEqual({
+      organisationWide: false,
+      userIds: ["e1"],
     });
   });
 });

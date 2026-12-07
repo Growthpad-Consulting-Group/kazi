@@ -1,3 +1,4 @@
+import { loadCompletedAsanaTasks } from "@/lib/asana-completed-tasks";
 import { hasRole, userCan, type Permission } from "@/lib/rbac";
 import { supabaseAdmin } from "@/lib/supabase";
 import type { ConnectorAuth } from "./oauth";
@@ -83,6 +84,19 @@ export function goalScope(
   if (hasRole(user.role, "hr")) return { organisationWide: true };
   const people = [user.id, ...directReportIds].join(",");
   return { organisationWide: false, filter: `level.in.(company,team),owner_id.in.(${people})` };
+}
+
+/**
+ * Whose daily logs a user may read. HR sees everyone. Managers see themselves and
+ * their direct reports. Everyone else sees only their own.
+ */
+export function dailyLogScope(
+  user: Pick<ConnectorUser, "id" | "role">,
+  directReportIds: string[],
+): { organisationWide: true } | { organisationWide: false; userIds: string[] } {
+  if (hasRole(user.role, "hr")) return { organisationWide: true };
+  if (user.role === "manager") return { organisationWide: false, userIds: [user.id, ...directReportIds] };
+  return { organisationWide: false, userIds: [user.id] };
 }
 
 const TOOLS: ToolDefinition[] = [
@@ -236,6 +250,84 @@ const TOOLS: ToolDefinition[] = [
       const { data, error } = await query;
       if (error) throw new ConnectorToolError("Could not load one-on-one meetings");
       return { count: (data ?? []).length, meetings: data ?? [] };
+    },
+  },
+  {
+    name: "list_daily_logs",
+    title: "Daily activity logs",
+    description:
+      "List daily activity logs: the tasks each person logged, with client, category and minutes spent. Shows your own logs, your direct reports' logs for managers, and everyone's for HR. Outside-hours reasons are never included.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "First date to include (YYYY-MM-DD)." },
+        to: { type: "string", description: "Last date to include (YYYY-MM-DD)." },
+        limit: { type: "integer", description: "Maximum days to return.", maximum: 100 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const from = readDate(args.from);
+      const to = readDate(args.to);
+      const limit = readLimit(args.limit, 31, 100);
+      const scope = dailyLogScope(user, await directReportIds(user.id));
+
+      let query = db
+        .from("daily_activity_logs")
+        .select("log_date, entries, users!daily_activity_logs_user_id_fkey(name, department)")
+        .order("log_date", { ascending: false })
+        .limit(limit);
+      if (from) query = query.gte("log_date", from);
+      if (to) query = query.lte("log_date", to);
+      if (!scope.organisationWide) query = query.in("user_id", scope.userIds);
+
+      const { data, error } = await query;
+      if (error) throw new ConnectorToolError("Could not load daily logs");
+      const logs = ((data ?? []) as Record<string, unknown>[]).map((row) => {
+        const person = row.users as { name: string; department: string | null } | null;
+        const entries = (Array.isArray(row.entries) ? row.entries : []) as Record<string, unknown>[];
+        return {
+          log_date: row.log_date,
+          person: person ? { name: person.name, department: person.department } : null,
+          entries: entries.map((entry) => ({
+            task: entry.task,
+            client: entry.client ?? null,
+            category: entry.category,
+            minutes: entry.minutes,
+          })),
+          total_minutes: entries.reduce((sum, entry) => sum + (typeof entry.minutes === "number" ? entry.minutes : 0), 0),
+        };
+      });
+      return { count: logs.length, logs };
+    },
+  },
+  {
+    name: "list_my_asana_tasks",
+    title: "Your completed Asana tasks",
+    description:
+      "List tasks you completed in Asana within a date range, from your own Asana connection. Only your own tasks are included, and only if you have connected Asana in Integrations.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "First day to include (YYYY-MM-DD, UTC)." },
+        days: { type: "integer", description: "How many days from the first day to include.", maximum: 31 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const from = readDate(args.from) ?? new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+      const days = readLimit(args.days, 7, 31);
+      let result;
+      try {
+        result = await loadCompletedAsanaTasks({ userId: user.id, rangeStart: from, rangeDays: days });
+      } catch {
+        throw new ConnectorToolError("Asana could not be reached. Try again later.");
+      }
+      if (!result.connected)
+        throw new ConnectorToolError("You have not connected Asana in Kazi yet.");
+      return { from, days, count: result.tasks.length, tasks: result.tasks };
     },
   },
   {
