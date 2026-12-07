@@ -88,6 +88,7 @@ describe("handleMcpPayload", () => {
       "list_my_rewards",
       "list_survey_results",
       "list_job_openings",
+      "list_hiring_pipeline",
       "list_team_summary",
       "list_reviews",
     ]);

@@ -673,6 +673,51 @@ const TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: "list_hiring_pipeline",
+    title: "Hiring pipeline counts",
+    description:
+      "Count candidates at each stage (applied, screened, interview, offer, hired, rejected) for each job, plus how many are shortlisted. Only counts are returned: no candidate names, contact details, CVs, scores or notes. Only available to people who work on hiring.",
+    permission: "view_hiring",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Maximum jobs to return.", maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args) => {
+      const limit = readLimit(args.limit, 20, 50);
+      const { data: jobRows, error: jobError } = await db
+        .from("jobs")
+        .select("id, title, status")
+        .order("published_at", { ascending: false, nullsFirst: false })
+        .limit(limit);
+      if (jobError) throw new ConnectorToolError("Could not load jobs");
+      const jobs = (jobRows ?? []) as { id: string; title: string; status: string }[];
+      if (jobs.length === 0) return { jobs: [] };
+
+      const { data: candidateRows, error: candidateError } = await db
+        .from("candidates")
+        .select("job_id, stage, shortlisted")
+        .in("job_id", jobs.map((job) => job.id));
+      if (candidateError) throw new ConnectorToolError("Could not load the hiring pipeline");
+
+      const stages = ["applied", "screened", "interview", "offer", "hired", "rejected"];
+      const counts = new Map<string, Record<string, number> & { shortlisted: number; total: number }>();
+      for (const job of jobs) counts.set(job.id, { ...Object.fromEntries(stages.map((stage) => [stage, 0])), shortlisted: 0, total: 0 } as Record<string, number> & { shortlisted: number; total: number });
+      for (const row of (candidateRows ?? []) as { job_id: string; stage: string; shortlisted: boolean }[]) {
+        const entry = counts.get(row.job_id);
+        if (!entry) continue;
+        entry[row.stage] = (entry[row.stage] ?? 0) + 1;
+        entry.total += 1;
+        if (row.shortlisted) entry.shortlisted += 1;
+      }
+      return {
+        jobs: jobs.map((job) => ({ title: job.title, status: job.status, ...counts.get(job.id) })),
+      };
+    },
+  },
+  {
     name: "list_team_summary",
     title: "Team summary",
     description:
