@@ -452,6 +452,37 @@ const TOOLS: ToolDefinition[] = [
     },
   },
   {
+    name: "list_pips",
+    title: "Performance improvement plans",
+    description:
+      "List performance improvement plans (PIPs): the concern, expected outcomes, support, actions, review date and outcome. Shown only to the person on the plan, their manager, the HR partner, and HR.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Maximum plans to return.", maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const limit = readLimit(args.limit, 20, 50);
+      // Same rule as the in-app PIP page: the person on the plan, its manager, its HR partner, and HR.
+      let query = db
+        .from("pips")
+        .select(
+          "concern, expected_outcomes, support_provided, check_in_frequency, actions, start_date, review_date, resolved_at, outcome",
+        )
+        .order("start_date", { ascending: false })
+        .limit(limit);
+      if (!hasRole(user.role, "hr"))
+        query = query.or(`user_id.eq.${user.id},manager_id.eq.${user.id},hr_id.eq.${user.id}`);
+
+      const { data, error } = await query;
+      if (error) throw new ConnectorToolError("Could not load performance improvement plans");
+      return { count: (data ?? []).length, pips: data ?? [] };
+    },
+  },
+  {
     name: "list_reviews",
     title: "Performance reviews",
     description:
