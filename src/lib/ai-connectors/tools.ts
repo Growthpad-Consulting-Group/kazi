@@ -1,4 +1,5 @@
 import { loadAsanaTaskHealth } from "@/lib/asana-task-health";
+import { loadUpcomingAsanaTasks } from "@/lib/asana-upcoming-tasks";
 import { loadCompletedAsanaTasks } from "@/lib/asana-completed-tasks";
 import { hasRole, userCan, type Permission } from "@/lib/rbac";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -360,6 +361,65 @@ const TOOLS: ToolDefinition[] = [
         blocked,
         counts: { overdue: overdue.length, due_today: dueToday.length, blocked: blocked.length },
       };
+    },
+  },
+  {
+    name: "list_my_upcoming_asana_tasks",
+    title: "Your upcoming Asana tasks",
+    description:
+      "List your open Asana tasks due in the coming days, after today. Only your own tasks are shown, and only if you have connected Asana in Integrations.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        days: { type: "integer", description: "How many days ahead to look (default 7).", maximum: 31 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const days = readLimit(args.days, 7, 31);
+      const today = new Date().toISOString().slice(0, 10);
+      let result;
+      try {
+        result = await loadUpcomingAsanaTasks({ userId: user.id, today, days });
+      } catch {
+        throw new ConnectorToolError("Asana could not be reached. Try again later.");
+      }
+      if (!result.connected)
+        throw new ConnectorToolError("You have not connected Asana in Kazi yet.");
+      return { today, days, count: result.tasks.length, tasks: result.tasks };
+    },
+  },
+  {
+    name: "list_my_development_plans",
+    title: "Your development plans",
+    description:
+      "List your development plans (IDPs): the plan title, goals, start and due dates, status, and its actions with their done state. Only your own plans are shown.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Only plans with this status: active, completed or cancelled." },
+        limit: { type: "integer", description: "Maximum plans to return.", maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const status = args.status;
+      if (status !== undefined && !["active", "completed", "cancelled"].includes(status as string))
+        throw new ConnectorToolError("status must be active, completed or cancelled");
+      const limit = readLimit(args.limit, 20, 50);
+      let query = db
+        .from("idps")
+        .select("title, goals, status, start_date, due_date, actions")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (status) query = query.eq("status", status);
+
+      const { data, error } = await query;
+      if (error) throw new ConnectorToolError("Could not load development plans");
+      return { count: (data ?? []).length, plans: data ?? [] };
     },
   },
   {
