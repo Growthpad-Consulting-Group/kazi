@@ -2,9 +2,9 @@ name: Screening Worker
 
 on:
   schedule:
-    # Queue processing is intentionally batched. Fifteen minutes keeps the
-    # experience prompt while avoiding thousands of empty worker invocations.
-    - cron: "*/15 * * * *"
+    # Queue processing is intentionally batched. Hourly keeps the
+    # load on the app low; each run works through a full batch.
+    - cron: "0 * * * *"
   workflow_dispatch:
 
 jobs:

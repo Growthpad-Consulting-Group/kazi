@@ -2,8 +2,8 @@ name: Asana Event Reconciliation
 
 on:
   schedule:
-    # Every 30 minutes, to catch Asana events that webhook delivery missed.
-    - cron: "*/30 * * * *"
+    # Every 6 hours, to catch Asana events that webhook delivery missed.
+    - cron: "0 */6 * * *"
   workflow_dispatch:
 
 jobs:

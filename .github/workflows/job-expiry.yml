@@ -2,9 +2,9 @@ name: Job Expiry
 
 on:
   schedule:
-    # Every 30 minutes, so closed jobs leave the careers site soon after their
+    # Hourly, so closed jobs leave the careers site soon after their
     # close date. Each run is safe to repeat.
-    - cron: "*/30 * * * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
 
 jobs:

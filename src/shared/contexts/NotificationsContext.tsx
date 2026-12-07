@@ -33,6 +33,9 @@ const NotificationsContext = createContext<
 >(undefined);
 
 const CACHE_KEY = "kazi_notifications_cache";
+const POLL_INTERVAL_MS = 3 * 60 * 1000;
+// Focus and visibility changes refresh at most once a minute.
+const MIN_REFRESH_GAP_MS = 60 * 1000;
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -72,6 +75,14 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     // Poll only while this tab is visible. Focus and visibility changes sync
     // once, so hidden tabs make no requests.
     let interval: ReturnType<typeof setInterval> | undefined;
+    let lastFetchAt = Date.now();
+    const refresh = () => {
+      lastFetchAt = Date.now();
+      fetchNotifications();
+    };
+    const refreshIfStale = () => {
+      if (Date.now() - lastFetchAt >= MIN_REFRESH_GAP_MS) refresh();
+    };
     const stop = () => {
       if (interval !== undefined) clearInterval(interval);
       interval = undefined;
@@ -79,21 +90,21 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const start = () => {
       stop();
       if (document.visibilityState !== "visible") return;
-      interval = setInterval(fetchNotifications, 30000);
+      interval = setInterval(refresh, POLL_INTERVAL_MS);
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        fetchNotifications();
+        refreshIfStale();
         start();
       } else {
         stop();
       }
     };
     const onFocus = () => {
-      fetchNotifications();
+      refreshIfStale();
       start();
     };
-    fetchNotifications();
+    refresh();
     start();
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onFocus);

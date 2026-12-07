@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 const TIMER_STORAGE_KEY = "kazi:daily-log:active-timer";
 const TIMER_EVENT = "kazi:daily-log:timer-change";
+// Focus and visibility changes fire often. Each reconcile is a server call,
+// so space them out instead of reading the timer on every tab switch.
+const RECONCILE_COOLDOWN_MS = 60_000;
 
 type StoredTimer = {
   id?: string;
@@ -64,10 +67,13 @@ export default function ActiveTimerTabIndicator() {
   // another device keeps counting in the tab title until the log is opened.
   useEffect(() => {
     let inFlight = false;
+    let lastReconciledAt = 0;
     const reconcile = async () => {
       const cached = readActiveTimer();
       if (!cached?.id || inFlight || document.visibilityState !== "visible")
         return;
+      if (Date.now() - lastReconciledAt < RECONCILE_COOLDOWN_MS) return;
+      lastReconciledAt = Date.now();
       inFlight = true;
       try {
         const query = `?stoppedTimerId=${encodeURIComponent(cached.id)}`;

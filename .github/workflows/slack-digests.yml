@@ -2,10 +2,10 @@ name: Slack Digests
 
 on:
   schedule:
-    # Every 30 minutes, so each staff member's local workday window, Friday
-    # close and quiet hours are checked close to their local schedule. Each
+    # Hourly, so each staff member's local workday window, Friday
+    # close and quiet hours are checked near their local schedule. Each
     # message is keyed, so reruns are safe.
-    - cron: "*/30 * * * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
 
 jobs:

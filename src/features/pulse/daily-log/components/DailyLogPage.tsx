@@ -68,7 +68,7 @@ type CalendarMeeting = {
 // The server owns the active timer. This key is only a recovery cache for
 // when the timer API cannot be reached.
 const TIMER_STORAGE_KEY = "kazi:daily-log:active-timer";
-const TIMER_RECONCILE_COOLDOWN_MS = 30_000;
+const TIMER_RECONCILE_COOLDOWN_MS = 60_000;
 const MOODS = ["😔", "😕", "😐", "🙂", "😄"];
 
 const newRowId = () =>

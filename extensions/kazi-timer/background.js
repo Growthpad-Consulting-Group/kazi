@@ -9,11 +9,11 @@ const OFFLINE_MESSAGE = "Kazi is unreachable. Try again when you are online.";
 // Opening the popup repeatedly should not turn into a stream of timer reads.
 // Lifecycle actions still write through immediately, while a new browser
 // session or an expired snapshot refreshes from Kazi.
-const SERVER_TIMER_SNAPSHOT_MS = 30 * 1000;
+const SERVER_TIMER_SNAPSHOT_MS = 2 * 60 * 1000;
 // Kazi actively tells Chromium extensions about a timer change. This is only
 // a recovery path for Firefox and an older extension that cannot receive that
 // message, and it runs only while Kazi is open in a browser tab.
-const KAZI_TAB_SYNC_MS = 60 * 1000;
+const KAZI_TAB_SYNC_MS = 5 * 60 * 1000;
 let messageQueue = Promise.resolve();
 let lastKaziTabSyncAt = 0;
 
