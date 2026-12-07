@@ -28,6 +28,8 @@ type ToolDefinition = {
 export class ConnectorToolError extends Error {}
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+/** Survey averages are withheld below this many responses, so no one can be picked out. */
+const SURVEY_MIN_RESPONSES = 5;
 
 function readLimit(value: unknown, fallback: number, max: number) {
   if (value === undefined) return fallback;
@@ -480,6 +482,180 @@ const TOOLS: ToolDefinition[] = [
       const { data, error } = await query;
       if (error) throw new ConnectorToolError("Could not load performance improvement plans");
       return { count: (data ?? []).length, pips: data ?? [] };
+    },
+  },
+  {
+    name: "list_my_overtime_requests",
+    title: "Your overtime requests",
+    description:
+      "List your own overtime requests: the date, task, hours outside working time, and whether it was approved, declined or is pending.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Maximum rows to return.", maximum: 100 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const limit = readLimit(args.limit, 50, 100);
+      const { data, error } = await db
+        .from("overtime_requests")
+        .select("log_date, task, outside_minutes, reason, status")
+        .eq("user_id", user.id)
+        .order("log_date", { ascending: false })
+        .limit(limit);
+      if (error) throw new ConnectorToolError("Could not load overtime requests");
+      return { count: (data ?? []).length, requests: data ?? [] };
+    },
+  },
+  {
+    name: "list_my_coffee_chats",
+    title: "Your coffee chats",
+    description:
+      "List your coffee chat pairings: the period, the status, and the colleague you were matched with.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Maximum rows to return.", maximum: 100 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const limit = readLimit(args.limit, 25, 100);
+      const { data, error } = await db
+        .from("coffee_chat_matches")
+        .select("period_start, status, user_a_id, user_b_id")
+        .or(`user_a_id.eq.${user.id},user_b_id.eq.${user.id}`)
+        .order("period_start", { ascending: false })
+        .limit(limit);
+      if (error) throw new ConnectorToolError("Could not load coffee chats");
+      const rows = (data ?? []) as { period_start: string; status: string; user_a_id: string; user_b_id: string }[];
+      const partnerIds = [...new Set(rows.map((row) => (row.user_a_id === user.id ? row.user_b_id : row.user_a_id)))];
+      const { data: people } = partnerIds.length
+        ? await db.from("users").select("id, name").in("id", partnerIds)
+        : { data: [] };
+      const names = new Map(((people ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
+      const chats = rows.map((row) => {
+        const partnerId = row.user_a_id === user.id ? row.user_b_id : row.user_a_id;
+        return { period_start: row.period_start, status: row.status, partner: names.get(partnerId) ?? null };
+      });
+      return { count: chats.length, chats };
+    },
+  },
+  {
+    name: "list_my_rewards",
+    title: "Your rewards",
+    description:
+      "Show your reward points balance and the recent points entries, with the reason for each.",
+    permission: "view_own_pulse",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Maximum ledger entries to return.", maximum: 100 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, user) => {
+      const limit = readLimit(args.limit, 25, 100);
+      const [{ data: wallet, error: walletError }, { data: ledger, error: ledgerError }] = await Promise.all([
+        db.from("reward_wallets").select("balance").eq("user_id", user.id).maybeSingle(),
+        db
+          .from("reward_ledger")
+          .select("amount, reason, created_at")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(limit),
+      ]);
+      if (walletError || ledgerError) throw new ConnectorToolError("Could not load rewards");
+      return {
+        balance: (wallet as { balance: number } | null)?.balance ?? 0,
+        entries: ledger ?? [],
+      };
+    },
+  },
+  {
+    name: "list_survey_results",
+    title: "Engagement survey results",
+    description:
+      "Show engagement survey results as company-wide averages for each rating question, with the number of responses. Results are withheld for any survey with fewer than 5 responses. Free-text answers are never included. Only available to HR and admins.",
+    permission: "manage_surveys",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Maximum surveys to return.", maximum: 20 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args) => {
+      const limit = readLimit(args.limit, 10, 20);
+      const { data: surveys, error } = await db
+        .from("surveys")
+        .select("id, title, status, questions, opens_at, closes_at")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (error) throw new ConnectorToolError("Could not load surveys");
+
+      const results = [];
+      for (const survey of (surveys ?? []) as {
+        id: string;
+        title: string;
+        status: string;
+        questions: { id: string; text: string; type: string }[];
+        opens_at: string | null;
+        closes_at: string | null;
+      }[]) {
+        const { data: responses } = await db.from("survey_responses").select("answers").eq("survey_id", survey.id);
+        const answers = (responses ?? []) as { answers: Record<string, string | number> }[];
+        const base = { title: survey.title, status: survey.status, opens_at: survey.opens_at, closes_at: survey.closes_at, responses: answers.length };
+        if (answers.length < SURVEY_MIN_RESPONSES) {
+          results.push({ ...base, questions: null, note: `Fewer than ${SURVEY_MIN_RESPONSES} responses, so results are withheld.` });
+          continue;
+        }
+        const questions = survey.questions
+          .filter((question) => question.type === "scale")
+          .map((question) => {
+            const values = answers
+              .map((response) => Number(response.answers[question.id]))
+              .filter((value) => Number.isFinite(value));
+            const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+            return {
+              question: question.text,
+              average: average === null ? null : Math.round(average * 10) / 10,
+              responses: values.length,
+            };
+          });
+        results.push({ ...base, questions, note: null });
+      }
+      return { count: results.length, surveys: results };
+    },
+  },
+  {
+    name: "list_job_openings",
+    title: "Job openings",
+    description:
+      "List job openings with title, department, location, status and dates. Candidate names and details are never included. Only available to people who work on hiring.",
+    permission: "view_hiring",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", description: "Only jobs with this status." },
+        limit: { type: "integer", description: "Maximum rows to return.", maximum: 100 },
+      },
+      additionalProperties: false,
+    },
+    run: async (args) => {
+      const limit = readLimit(args.limit, 50, 100);
+      let query = db
+        .from("jobs")
+        .select("title, department, location, status, published_at, closes_at, employment_type")
+        .order("published_at", { ascending: false, nullsFirst: false })
+        .limit(limit);
+      if (typeof args.status === "string" && args.status) query = query.eq("status", args.status);
+      const { data, error } = await query;
+      if (error) throw new ConnectorToolError("Could not load job openings");
+      return { count: (data ?? []).length, jobs: data ?? [] };
     },
   },
   {
