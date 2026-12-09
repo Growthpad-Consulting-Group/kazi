@@ -11,12 +11,28 @@ import { hasHireCompanyAccess } from "@/lib/hire-company-access";
 import { mustChangePassword } from "@/lib/must-change-password";
 import type { UserRole } from "@/types/database";
 
+// Paths that stay reachable without a session. Everything else is inside the
+// signed-in app, which the (app) layout would send to /login anyway.
+const SIGNED_OUT_PATHS = ["/login", "/apply", "/oauth", "/api", "/manifest", "/robots", "/opengraph-image", "/favicon"];
+
+function isSignedOutPath(pathname: string) {
+  return SIGNED_OUT_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`) || pathname.startsWith(`${path}.`));
+}
+
 // Optimistic check on the signed session token. Pages still verify the session
 // on the server, and API routes check their own permissions.
 export async function proxy(request: NextRequest) {
   const token = await getToken({ req: request });
-  // Signed-out visitors are sent to /login by the protected layouts.
-  if (!token?.role) return NextResponse.next();
+  if (!token?.role) {
+    // Send signed-out page visits straight to /login. Before, the request also
+    // rendered "/" and "/dashboard" first, which cost two extra function
+    // invocations per visit.
+    const isPageRequest = request.method === "GET" || request.method === "HEAD";
+    if (isPageRequest && !isSignedOutPath(request.nextUrl.pathname)) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+    return NextResponse.next();
+  }
 
   // Someone with a temporary password can only use their profile until they choose a new one.
   const { pathname } = request.nextUrl;
