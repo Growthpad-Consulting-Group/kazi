@@ -2,6 +2,7 @@ import { NextResponse, after, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { supabaseAdmin } from "@/lib/supabase";
 import { broadcastDailyTimerChange } from "@/lib/daily-timer-broadcast";
+import { dailyTimerChannelName } from "@/lib/daily-timer-channel";
 import {
   extensionCors,
   extensionTokenUser,
@@ -93,8 +94,8 @@ export async function GET(request: Request) {
     timer: data?.timer ?? null,
     stopped,
     merged,
-    // Lets the client listen for changes on its own channel.
-    userId: owner.userId,
+    // The client listens on this channel for changes to its own timer.
+    timerChannel: dailyTimerChannelName(owner.userId),
   });
 }
 

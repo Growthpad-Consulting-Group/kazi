@@ -101,6 +101,9 @@ vi.mock("next/server", async (importOriginal) => ({
 vi.mock("@/lib/daily-timer-broadcast", () => ({
   broadcastDailyTimerChange: store.broadcastDailyTimerChange,
 }));
+vi.mock("@/lib/daily-timer-channel", () => ({
+  dailyTimerChannelName: (userId: string) => `daily-timer-test-${userId}`,
+}));
 vi.mock("@/lib/supabase", () => ({ supabaseAdmin: { from: store.from } }));
 vi.mock("@/lib/browser-extension-auth", () => ({
   extensionCors: (_request: Request, response: Response) => response,

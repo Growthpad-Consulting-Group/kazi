@@ -86,11 +86,11 @@ export default function ActiveTimerTabIndicator() {
         const json = (await response.json()) as {
           timer?: { id?: string } | null;
           stopped?: unknown;
-          userId?: string;
+          timerChannel?: string;
         };
-        // Once we know whose timer this is, re-read only when it changes.
-        if (!cancelled && json.userId && !unsubscribe)
-          unsubscribe = subscribeToDailyTimer(json.userId, () => void reconcile());
+        // Once we have this user's channel, re-read only when the timer changes.
+        if (!cancelled && json.timerChannel && !unsubscribe)
+          unsubscribe = subscribeToDailyTimer(json.timerChannel, () => void reconcile());
         const serverId = json.timer?.id ?? null;
         // A different active timer, or this one recorded as stopped, means the
         // cached copy is stale. An empty server answer alone is not enough: a

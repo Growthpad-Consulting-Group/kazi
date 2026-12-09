@@ -1,15 +1,15 @@
 import { supabaseBrowser } from "@/lib/supabase-browser";
-import { dailyTimerChannelName } from "@/lib/daily-timer-channel";
 
 /**
- * Calls `onChange` whenever the user's shared timer changes on any device, and
- * again after a reconnect, since changes sent while offline are not replayed.
- * Returns a function that stops listening.
+ * Calls `onChange` whenever the shared timer on `channelName` changes on any
+ * device, and again after a reconnect, since changes sent while offline are not
+ * replayed. The channel name comes from the timer API. Returns a function that
+ * stops listening.
  */
-export function subscribeToDailyTimer(userId: string, onChange: () => void) {
+export function subscribeToDailyTimer(channelName: string, onChange: () => void) {
   let connectedBefore = false;
   const channel = supabaseBrowser
-    .channel(dailyTimerChannelName(userId))
+    .channel(channelName)
     .on("broadcast", { event: "changed" }, () => onChange())
     .subscribe((status) => {
       if (status !== "SUBSCRIBED") return;

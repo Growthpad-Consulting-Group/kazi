@@ -119,8 +119,8 @@ type SharedTimerState = {
   stopped: DailyLogEntry | null;
   /** True when the minutes were added to an existing entry for the task. */
   merged: boolean;
-  /** The signed-in user's id, used to listen for timer changes. */
-  userId?: string;
+  /** Realtime channel for this user's timer changes. */
+  timerChannel?: string;
 };
 
 /**
@@ -187,13 +187,13 @@ async function fetchSharedTimer(
       timer?: SharedActiveTimer | null;
       stopped?: DailyLogEntry | null;
       merged?: boolean;
-      userId?: string;
+      timerChannel?: string;
     };
     return {
       timer: json.timer ?? null,
       stopped: json.stopped ?? null,
       merged: json.merged === true,
-      userId: json.userId,
+      timerChannel: json.timerChannel,
     };
   } catch {
     return undefined;
@@ -360,8 +360,8 @@ export function DailyLogPage({
   // A browser return commonly fires visibility and focus together. The timer
   // clock is local, so those recovery reads can be safely coalesced.
   const lastTimerReconciledAt = useRef(0);
-  // Set once the server tells us who the user is; the subscription below listens for that user's timer changes.
-  const [timerUserId, setTimerUserId] = useState<string | null>(null);
+  // Set once the server gives us this user's timer channel; the subscription below listens on it.
+  const [timerChannel, setTimerChannel] = useState<string | null>(null);
   const timerSyncRef = useRef<() => void>(() => {});
   const pendingTimerRequests = useRef(0);
   const { confirmNavigation, setUnsaved, setCallbacks } = useUnsavedChanges();
@@ -457,7 +457,7 @@ export function DailyLogPage({
           if (cancelled) return;
           if (sharedTimer !== undefined)
             lastTimerReconciledAt.current = Date.now();
-          if (sharedTimer?.userId) setTimerUserId(sharedTimer.userId);
+          if (sharedTimer?.timerChannel) setTimerChannel(sharedTimer.timerChannel);
           if (json.error) throw new Error(json.error);
           const loaded = json.entries ?? [];
           // The server copy wins. The cache is only used when it cannot be reached.
@@ -633,9 +633,9 @@ export function DailyLogPage({
   }, [date, isReviewer]);
 
   useEffect(() => {
-    if (!timerUserId) return;
-    return subscribeToDailyTimer(timerUserId, () => timerSyncRef.current());
-  }, [timerUserId]);
+    if (!timerChannel) return;
+    return subscribeToDailyTimer(timerChannel, () => timerSyncRef.current());
+  }, [timerChannel]);
 
   useEffect(() => {
     if (!activeTimer) return;
