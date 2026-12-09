@@ -86,13 +86,12 @@ const store = vi.hoisted(() => {
   return {
     tables,
     from: vi.fn((table: string) => builder(table)),
-    getServerSession: vi.fn(),
+    getToken: vi.fn(),
     awardDailyLogRewards: vi.fn(),
   };
 });
 
-vi.mock("next-auth", () => ({ getServerSession: store.getServerSession }));
-vi.mock("@/lib/auth", () => ({ authOptions: {} }));
+vi.mock("next-auth/jwt", () => ({ getToken: store.getToken }));
 vi.mock("@/lib/supabase", () => ({ supabaseAdmin: { from: store.from } }));
 vi.mock("@/lib/browser-extension-auth", () => ({
   extensionCors: (_request: Request, response: Response) => response,
@@ -135,7 +134,7 @@ function timer(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   for (const key of Object.keys(store.tables)) store.tables[key].length = 0;
-  store.getServerSession.mockResolvedValue({ user: { id: USER } });
+  store.getToken.mockResolvedValue({ id: USER, role: "employee" });
   store.awardDailyLogRewards.mockResolvedValue(undefined);
 });
 

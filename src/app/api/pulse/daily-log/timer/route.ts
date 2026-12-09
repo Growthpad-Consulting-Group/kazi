@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NextResponse, type NextRequest } from "next/server";
+import { getToken } from "next-auth/jwt";
 import { supabaseAdmin } from "@/lib/supabase";
 import {
   extensionCors,
@@ -30,8 +29,11 @@ const UUID_PATTERN =
 type Owner = { userId: string; extension: boolean };
 
 async function timerOwner(request: Request): Promise<Owner | null> {
-  const session = await getServerSession(authOptions);
-  if (session) return { userId: session.user.id, extension: false };
+  // Only the signed session token is needed here. getServerSession would also run
+  // the session callback, which loads permissions and page access from the database
+  // on every timer read.
+  const token = await getToken({ req: request as NextRequest });
+  if (typeof token?.id === "string") return { userId: token.id, extension: false };
   const extension = await extensionTokenUser(request);
   return extension ? { userId: extension.user_id, extension: true } : null;
 }
