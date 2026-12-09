@@ -1,12 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { subscribeToDailyTimer } from "@/features/pulse/daily-log/timer-realtime";
 
 const TIMER_STORAGE_KEY = "kazi:daily-log:active-timer";
 const TIMER_EVENT = "kazi:daily-log:timer-change";
-// Focus and visibility changes fire often. Each reconcile is a server call,
-// so space them out instead of reading the timer on every tab switch.
-const RECONCILE_COOLDOWN_MS = 60_000;
 
 type StoredTimer = {
   id?: string;
@@ -66,14 +64,18 @@ export default function ActiveTimerTabIndicator() {
   // reconciles the timer with the server. Without this, a timer stopped on
   // another device keeps counting in the tab title until the log is opened.
   useEffect(() => {
+    let cancelled = false;
     let inFlight = false;
-    let lastReconciledAt = 0;
-    const reconcile = async () => {
+    let rerun = false;
+    let unsubscribe: (() => void) | undefined;
+    const reconcile = async (): Promise<void> => {
       const cached = readActiveTimer();
-      if (!cached?.id || inFlight || document.visibilityState !== "visible")
+      if (!cached?.id) return;
+      // A change that arrives mid-read still needs a read after it.
+      if (inFlight) {
+        rerun = true;
         return;
-      if (Date.now() - lastReconciledAt < RECONCILE_COOLDOWN_MS) return;
-      lastReconciledAt = Date.now();
+      }
       inFlight = true;
       try {
         const query = `?stoppedTimerId=${encodeURIComponent(cached.id)}`;
@@ -84,7 +86,11 @@ export default function ActiveTimerTabIndicator() {
         const json = (await response.json()) as {
           timer?: { id?: string } | null;
           stopped?: unknown;
+          userId?: string;
         };
+        // Once we know whose timer this is, re-read only when it changes.
+        if (!cancelled && json.userId && !unsubscribe)
+          unsubscribe = subscribeToDailyTimer(json.userId, () => void reconcile());
         const serverId = json.timer?.id ?? null;
         // A different active timer, or this one recorded as stopped, means the
         // cached copy is stale. An empty server answer alone is not enough: a
@@ -99,15 +105,17 @@ export default function ActiveTimerTabIndicator() {
         // Offline or blocked: keep the cached copy until the server can answer.
       } finally {
         inFlight = false;
+        if (rerun && !cancelled) {
+          rerun = false;
+          void reconcile();
+        }
       }
     };
 
     void reconcile();
-    document.addEventListener("visibilitychange", reconcile);
-    window.addEventListener("focus", reconcile);
     return () => {
-      document.removeEventListener("visibilitychange", reconcile);
-      window.removeEventListener("focus", reconcile);
+      cancelled = true;
+      unsubscribe?.();
     };
   }, []);
 

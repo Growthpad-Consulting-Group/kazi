@@ -1,6 +1,7 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, after, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { supabaseAdmin } from "@/lib/supabase";
+import { broadcastDailyTimerChange } from "@/lib/daily-timer-broadcast";
 import {
   extensionCors,
   extensionTokenUser,
@@ -44,6 +45,11 @@ function respond(
   body: unknown,
   status = 200,
 ) {
+  // Any successful change tells this user's other open tabs to re-read the timer.
+  // Sent after the response, so it doesn't add to the request's own time.
+  if (owner && request.method !== "GET" && status < 300) {
+    after(() => broadcastDailyTimerChange(owner.userId).catch(() => {}));
+  }
   const response = NextResponse.json(body, { status });
   return owner?.extension ? extensionCors(request, response) : response;
 }
@@ -87,6 +93,8 @@ export async function GET(request: Request) {
     timer: data?.timer ?? null,
     stopped,
     merged,
+    // Lets the client listen for changes on its own channel.
+    userId: owner.userId,
   });
 }
 

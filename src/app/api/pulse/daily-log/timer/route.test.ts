@@ -88,10 +88,19 @@ const store = vi.hoisted(() => {
     from: vi.fn((table: string) => builder(table)),
     getToken: vi.fn(),
     awardDailyLogRewards: vi.fn(),
+    after: vi.fn(),
+    broadcastDailyTimerChange: vi.fn(async () => {}),
   };
 });
 
 vi.mock("next-auth/jwt", () => ({ getToken: store.getToken }));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: store.after,
+}));
+vi.mock("@/lib/daily-timer-broadcast", () => ({
+  broadcastDailyTimerChange: store.broadcastDailyTimerChange,
+}));
 vi.mock("@/lib/supabase", () => ({ supabaseAdmin: { from: store.from } }));
 vi.mock("@/lib/browser-extension-auth", () => ({
   extensionCors: (_request: Request, response: Response) => response,
@@ -139,6 +148,26 @@ beforeEach(() => {
 });
 
 describe("shared timer API", () => {
+  it("tells the user's open tabs about a successful change, after the response", async () => {
+    store.after.mockClear();
+    store.broadcastDailyTimerChange.mockClear();
+    await PUT(request("PUT", { timer: timer() }));
+
+    expect(store.after).toHaveBeenCalledTimes(1);
+    const run = store.after.mock.calls[0][0] as () => Promise<void>;
+    await run();
+    expect(store.broadcastDailyTimerChange).toHaveBeenCalledWith(USER);
+  });
+
+  it("does not broadcast for reads or rejected writes", async () => {
+    await PUT(request("PUT", { timer: timer() }));
+    store.after.mockClear();
+    await GET(request("GET"));
+    const rejected = await PUT(request("PUT", { timer: timer({ id: OTHER_ID }) }));
+    expect(rejected.status).toBe(409);
+    expect(store.after).not.toHaveBeenCalled();
+  });
+
   it("rejects a second timer while one is active", async () => {
     await PUT(request("PUT", { timer: timer() }));
     const response = await PUT(
