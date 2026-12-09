@@ -508,7 +508,8 @@ describe("Kazi Timer shared timer flow", () => {
       startedAt: null,
       accumulatedMs: 120_000,
     };
-    vi.mocked(Date.now).mockReturnValue(1_031_000);
+    // Past the 2-minute server snapshot window, so the worker re-reads Kazi.
+    vi.mocked(Date.now).mockReturnValue(1_121_000);
 
     const state = await message({ type: "get-state" });
 
