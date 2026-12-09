@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { NextResponse, after, type NextRequest } from "next/server";
+import { getToken } from "next-auth/jwt";
 import { supabaseAdmin } from "@/lib/supabase";
+import { broadcastDailyTimerChange } from "@/lib/daily-timer-broadcast";
+import { dailyTimerChannelName } from "@/lib/daily-timer-channel";
 import {
   extensionCors,
   extensionTokenUser,
@@ -30,8 +31,11 @@ const UUID_PATTERN =
 type Owner = { userId: string; extension: boolean };
 
 async function timerOwner(request: Request): Promise<Owner | null> {
-  const session = await getServerSession(authOptions);
-  if (session) return { userId: session.user.id, extension: false };
+  // Only the signed session token is needed here. getServerSession would also run
+  // the session callback, which loads permissions and page access from the database
+  // on every timer read.
+  const token = await getToken({ req: request as NextRequest });
+  if (typeof token?.id === "string") return { userId: token.id, extension: false };
   const extension = await extensionTokenUser(request);
   return extension ? { userId: extension.user_id, extension: true } : null;
 }
@@ -42,6 +46,11 @@ function respond(
   body: unknown,
   status = 200,
 ) {
+  // Any successful change tells this user's other open tabs to re-read the timer.
+  // Sent after the response, so it doesn't add to the request's own time.
+  if (owner && request.method !== "GET" && status < 300) {
+    after(() => broadcastDailyTimerChange(owner.userId).catch(() => {}));
+  }
   const response = NextResponse.json(body, { status });
   return owner?.extension ? extensionCors(request, response) : response;
 }
@@ -85,6 +94,8 @@ export async function GET(request: Request) {
     timer: data?.timer ?? null,
     stopped,
     merged,
+    // The client listens on this channel for changes to its own timer.
+    timerChannel: dailyTimerChannelName(owner.userId),
   });
 }
 
