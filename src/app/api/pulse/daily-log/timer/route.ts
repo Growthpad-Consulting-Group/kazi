@@ -67,26 +67,6 @@ export async function OPTIONS(request: Request) {
 export async function GET(request: Request) {
   const owner = await timerOwner(request);
   if (!owner) return respond(request, null, { error: "Unauthorized" }, 401);
-  // TEMPORARY (timer-loop investigation): remove after diagnosis.
-  console.info(
-    "[timer-debug]",
-    JSON.stringify({
-      auth: owner.extension ? "extension-bearer" : "session-cookie",
-      ua: (request.headers.get("user-agent") ?? "").slice(0, 120),
-      referer: (() => {
-        const referer = request.headers.get("referer");
-        if (!referer) return null;
-        try {
-          return new URL(referer).pathname;
-        } catch {
-          return "invalid";
-        }
-      })(),
-      stoppedTimerId: new URL(request.url).searchParams.has("stoppedTimerId"),
-      src: (new URL(request.url).searchParams.get("src") ?? "").slice(0, 40),
-      at: new Date().toISOString(),
-    }),
-  );
   const { data, error } = await db
     .from("shared_active_timers")
     .select("timer")
