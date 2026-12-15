@@ -19,6 +19,12 @@ function isSignedOutPath(pathname: string) {
   return SIGNED_OUT_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`) || pathname.startsWith(`${path}.`));
 }
 
+// Files in /public (logos, icons, images) must load on the sign-in page too.
+// Pages have no file extension, so any path ending in one is a file.
+function isStaticFilePath(pathname: string) {
+  return /\.[a-z0-9]+$/i.test(pathname);
+}
+
 // Optimistic check on the signed session token. Pages still verify the session
 // on the server, and API routes check their own permissions.
 export async function proxy(request: NextRequest) {
@@ -28,7 +34,7 @@ export async function proxy(request: NextRequest) {
     // rendered "/" and "/dashboard" first, which cost two extra function
     // invocations per visit.
     const isPageRequest = request.method === "GET" || request.method === "HEAD";
-    if (isPageRequest && !isSignedOutPath(request.nextUrl.pathname)) {
+    if (isPageRequest && !isSignedOutPath(request.nextUrl.pathname) && !isStaticFilePath(request.nextUrl.pathname)) {
       return NextResponse.redirect(new URL("/login", request.url));
     }
     return NextResponse.next();
