@@ -83,6 +83,7 @@ export async function GET(request: Request) {
         }
       })(),
       stoppedTimerId: new URL(request.url).searchParams.has("stoppedTimerId"),
+      src: (new URL(request.url).searchParams.get("src") ?? "").slice(0, 40),
       at: new Date().toISOString(),
     }),
   );

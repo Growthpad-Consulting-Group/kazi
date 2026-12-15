@@ -68,7 +68,7 @@ export default function ActiveTimerTabIndicator() {
     let inFlight = false;
     let rerun = false;
     let unsubscribe: (() => void) | undefined;
-    const reconcile = async (): Promise<void> => {
+    const reconcile = async (source: string): Promise<void> => {
       const cached = readActiveTimer();
       if (!cached?.id) return;
       // A change that arrives mid-read still needs a read after it.
@@ -78,7 +78,7 @@ export default function ActiveTimerTabIndicator() {
       }
       inFlight = true;
       try {
-        const query = `?stoppedTimerId=${encodeURIComponent(cached.id)}`;
+        const query = `?stoppedTimerId=${encodeURIComponent(cached.id)}&src=${source}`;
         const response = await fetch(`/api/pulse/daily-log/timer${query}`, {
           cache: "no-store",
         });
@@ -90,7 +90,9 @@ export default function ActiveTimerTabIndicator() {
         };
         // Once we have this user's channel, re-read only when the timer changes.
         if (!cancelled && json.timerChannel && !unsubscribe)
-          unsubscribe = subscribeToDailyTimer(json.timerChannel, () => void reconcile());
+          unsubscribe = subscribeToDailyTimer(json.timerChannel, () =>
+            void reconcile("indicator-realtime"),
+          );
         const serverId = json.timer?.id ?? null;
         // A different active timer, or this one recorded as stopped, means the
         // cached copy is stale. An empty server answer alone is not enough: a
@@ -107,12 +109,12 @@ export default function ActiveTimerTabIndicator() {
         inFlight = false;
         if (rerun && !cancelled) {
           rerun = false;
-          void reconcile();
+          void reconcile("indicator-rerun");
         }
       }
     };
 
-    void reconcile();
+    void reconcile("indicator-mount");
     return () => {
       cancelled = true;
       unsubscribe?.();

@@ -173,12 +173,13 @@ function canResumeRow(
 
 /** undefined means the timer API could not be reached. */
 async function fetchSharedTimer(
-  stoppedTimerId?: string,
+  stoppedTimerId: string | undefined,
+  source: string,
 ): Promise<SharedTimerState | undefined> {
   try {
-    const query = stoppedTimerId
-      ? `?stoppedTimerId=${encodeURIComponent(stoppedTimerId)}`
-      : "";
+    const params = new URLSearchParams({ src: source });
+    if (stoppedTimerId) params.set("stoppedTimerId", stoppedTimerId);
+    const query = `?${params.toString()}`;
     const response = await fetch(`/api/pulse/daily-log/timer${query}`, {
       cache: "no-store",
     });
@@ -435,7 +436,7 @@ export function DailyLogPage({
           stopped: null,
           merged: false,
         })
-      : fetchSharedTimer();
+      : fetchSharedTimer(undefined, "page-load");
     Promise.all([
       fetch(`/api/pulse/daily-log?date=${date}`).then((res) => res.json()),
       sharedTimerRequest,
@@ -598,7 +599,10 @@ export function DailyLogPage({
       cacheActiveTimer(next);
     };
 
-    const sync = async ({ force = false } = {}) => {
+    const sync = async ({
+      force = false,
+      source = "page-sync",
+    }: { force?: boolean; source?: string } = {}) => {
       if (inFlight || pendingTimerRequests.current > 0) return;
       if (
         !force &&
@@ -607,7 +611,10 @@ export function DailyLogPage({
         return;
       inFlight = true;
       const requestedAt = Date.now();
-      const shared = await fetchSharedTimer(activeTimerRef.current?.id);
+      const shared = await fetchSharedTimer(
+        activeTimerRef.current?.id,
+        source,
+      );
       inFlight = false;
       if (cancelled || shared === undefined) return;
       lastTimerReconciledAt.current = Date.now();
@@ -621,9 +628,11 @@ export function DailyLogPage({
 
     // Other devices are heard through the realtime subscription, so focus and
     // visibility no longer trigger reads. Other tabs on this device still use storage events.
-    timerSyncRef.current = () => void sync({ force: true });
+    timerSyncRef.current = () =>
+      void sync({ force: true, source: "page-realtime" });
     const onStorage = (event: StorageEvent) => {
-      if (event.key === TIMER_STORAGE_KEY) void sync({ force: true });
+      if (event.key === TIMER_STORAGE_KEY)
+        void sync({ force: true, source: "page-storage" });
     };
     window.addEventListener("storage", onStorage);
     return () => {
